@@ -1,0 +1,1109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Delivery Challan Manager</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet"/>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet"/>
+  <!-- html2pdf bundle (html2canvas + jsPDF) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.9.3/html2pdf.bundle.min.js"></script>
+  <style>
+    :root{--primary:#6f42c1;--muted:#6c757d}
+    body{background:linear-gradient(180deg,#f8f9fa 0,#eef2ff 100%);padding-bottom:92px;font-family:system-ui,Segoe UI,Roboto;}
+    .brand{color:var(--primary);font-weight:700}
+    .btn-big{min-width:180px;padding:18px 20px;font-size:16px}
+    .footer-credit{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #e9ecef;padding:8px 12px;text-align:center;font-size:13px;color:#555}
+    table.centered th, table.centered td{ text-align:center; vertical-align:middle; }
+    table.centered thead th{ text-align:center; }
+    .no-print{display:block}
+    @media print{
+      .no-print{display:none!important}
+      .footer-credit{display:none!important}
+      .modal{display:none!important}
+      .page-break{display:block;page-break-before:always}
+    }
+    .muted{color:#6c757d}
+    .search-input{min-width:220px}
+    .print-header{border-bottom:2px solid #222;padding-bottom:12px;margin-bottom:12px}
+    .company-name{font-size:20px;font-weight:800}
+    .meta{font-size:14px}
+    /* small tweaks for editable remarks cells */
+    .remarks-input{min-width:120px}
+  </style>
+</head>
+<body>
+  <div class="container py-4">
+    <div class="d-flex align-items-center mb-3">
+      <h2 class="brand me-3"><i class="bi-truck"></i> Delivery Challan Manager</h2>
+      <div class="ms-auto muted small no-print">Offline • Local browser storage</div>
+    </div>
+
+    <!-- HOME: 5 big buttons -->
+    <div class="card p-4 mb-3">
+      <h4 class="mb-3">Home</h4>
+      <div class="d-flex flex-wrap gap-3">
+        <button class="btn btn-primary btn-big" data-bs-toggle="modal" data-bs-target="#companyModal"><i class="bi-building me-2"></i> Manage Company</button>
+        <button class="btn btn-secondary btn-big" data-bs-toggle="modal" data-bs-target="#recipientModal"><i class="bi-people me-2"></i> Manage Recipient</button>
+        <button class="btn btn-success btn-big" data-bs-toggle="modal" data-bs-target="#productModal"><i class="bi-box-seam me-2"></i> Manage Product</button>
+        <button class="btn btn-info btn-big" data-bs-toggle="modal" data-bs-target="#inventoryModal"><i class="bi-card-list me-2"></i> Inventory</button>
+        <button class="btn btn-outline-primary btn-big" data-bs-toggle="modal" data-bs-target="#quickActionsModal"><i class="bi-gear me-2"></i> Quick Actions</button>
+      </div>
+            <hr class="my-3"/>
+      
+
+
+    <!-- FULL TOOL -->
+    <div id="fullTool" style="display:block;">
+      <div class="card p-3 mb-3">
+        <div class="d-flex align-items-center mb-2">
+          <h5 class="mb-0">Create / Edit Delivery Challan</h5>
+          <div class="ms-auto muted small no-print"></div>
+        </div>
+
+        <div class="row g-2">
+          <div class="col-md-4">
+            <label class="form-label small">From (company)</label>
+            <select id="fullFromCompany" class="form-select form-select-sm"></select>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small">Challan No</label>
+            <input id="fullChallanNo" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small">Date</label>
+            <input id="fullChallanDate" class="form-control form-control-sm" type="date">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small">Recipient</label>
+            <select id="toRecipient" class="form-select form-select-sm mb-1"></select>
+            <input id="toName" class="form-control form-control-sm mb-1" placeholder="Recipient name"/>
+            <input id="toAddress" class="form-control form-control-sm mb-1" placeholder="Recipient address"/>
+            <div class="d-flex gap-2">
+              <input id="toContact" class="form-control form-control-sm" placeholder="Contact No"/>
+              <input id="toGST" class="form-control form-control-sm" placeholder="GST No"/>
+            </div>
+          </div>
+        </div>
+
+        <hr/>
+
+        <!-- Add item: typed input with suggestions -->
+        <div class="d-flex gap-2 mb-2 no-print align-items-center">
+          <div style="flex:1;position:relative">
+            <label class="form-label small mb-1">Product (type to search)</label>
+            <input id="productSearchInput" class="form-control form-control-sm search-input" placeholder="Type product name or select"/>
+            <div id="productSuggestions" class="list-group position-absolute" style="z-index:1000;display:none;max-height:220px;overflow:auto;width:320px"></div>
+          </div>
+          <div style="width:90px"><label class="form-label small mb-1">Qty</label><input id="itemQty" type="number" min="1" class="form-control form-control-sm"></div>
+          <div style="width:220px"><label class="form-label small mb-1">Remarks (optional)</label><input id="itemRemarks" class="form-control form-control-sm" placeholder="Remarks"></div>
+          <div class="d-flex align-items-end">
+            <button id="addItemBtn" class="btn btn-primary btn-sm">Add Item</button>
+            
+          </div>
+        </div>
+
+        <div style="overflow:auto;max-height:320px">
+          <table class="table table-sm table-striped centered" id="itemsTable">
+            <thead><tr><th>#</th><th>Product</th><th>HSN</th><th>Qty</th><th>Remarks</th><th class="no-print"></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <div class="mt-3 no-print d-flex gap-2">
+  <button id="saveChallan" class="btn btn-success">Save Challan</button>
+</div>
+
+
+      <!-- Saved challans -->
+      <div class="card p-3">
+        <h6>Saved Challans</h6>
+        <div class="d-flex gap-2 mb-2 no-print">
+          <input id="challanSearch" class="form-control form-control-sm" placeholder="Search challans by no/from/to/date"/>
+          <div><button id="exportChallansCsv" class="btn btn-sm btn-outline-primary">Export Challans CSV</button></div>
+        </div>
+        <div style="max-height:260px;overflow:auto">
+          <table class="table table-sm">
+            <thead><tr><th>No</th><th>Date</th><th>From</th><th>To</th><th class="no-print"></th></tr></thead>
+            <tbody id="challanList"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- footer credit (no-print) -->
+    <div class="footer-credit no-print">This application is designed and developed by Sukumar Das Bairagya. Mob.- 9830764940</div>
+
+    <!-- ---- MODALS ---- -->
+    <!-- Company Modal -->
+    <div class="modal fade" id="companyModal" tabindex="-1">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+          <div class="modal-header"><h5 class="modal-title">Manage Company</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+          <div class="modal-body">
+            <div class="row g-2">
+              <div class="col-md-6"><input id="companyName" class="form-control" placeholder="Company name"></div>
+              <div class="col-md-6"><input id="companyGST" class="form-control" placeholder="GST No (optional)"></div>
+              <div class="col-12 mt-2"><input id="companyAddress" class="form-control" placeholder="Address (optional)"></div>
+              <div class="col-md-6 mt-2"><input id="companyContact" class="form-control" placeholder="Contact No (optional)"></div>
+              <div class="col-md-6 mt-2"><button id="addCompanyBtn" class="btn btn-primary w-100">Add Company</button></div>
+            </div>
+            <hr/>
+            <input id="companySearch" class="form-control mb-2" placeholder="Search companies...">
+            <ul id="companyList" class="list-group" style="max-height:260px;overflow:auto"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recipient Modal -->
+    <div class="modal fade" id="recipientModal" tabindex="-1">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+          <div class="modal-header"><h5 class="modal-title">Manage Recipient</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+          <div class="modal-body">
+            <div class="row g-2">
+              <div class="col-md-6"><input id="recipientName" class="form-control" placeholder="Recipient name"></div>
+              <div class="col-md-6"><input id="recipientGST" class="form-control" placeholder="GST No (optional)"></div>
+              <div class="col-12 mt-2"><input id="recipientAddress" class="form-control" placeholder="Address (optional)"></div>
+              <div class="col-md-6 mt-2"><input id="recipientContact" class="form-control" placeholder="Contact No (optional)"></div>
+              <div class="col-md-6 mt-2"><button id="addRecipientBtn" class="btn btn-secondary w-100">Add Recipient</button></div>
+            </div>
+            <hr/>
+            <input id="recipientSearch" class="form-control mb-2" placeholder="Search recipients...">
+            <ul id="recipientList" class="list-group" style="max-height:260px;overflow:auto"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Product Modal -->
+    <div class="modal fade" id="productModal" tabindex="-1">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+          <div class="modal-header"><h5 class="modal-title">Manage Product</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+          <div class="modal-body">
+            <div class="row g-2">
+              <div class="col-md-6"><input id="productName" class="form-control" placeholder="Product name"></div>
+              <div class="col-md-3"><input id="productHSN" class="form-control" placeholder="HSN"></div>
+              <div class="col-md-3"><input id="productOpening" class="form-control" placeholder="Opening Qty" type="number" min="0"></div>
+              <div class="col-md-8 mt-2"><button id="addProductBtn" class="btn btn-success w-100">Add Product</button></div>
+            </div>
+            <hr/>
+            <input id="productSearch" class="form-control mb-2" placeholder="Search products...">
+            <ul id="productList" class="list-group" style="max-height:260px;overflow:auto"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inventory Modal -->
+    <div class="modal fade" id="inventoryModal" tabindex="-1">
+      <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+          <div class="modal-header"><h5 class="modal-title">Inventory</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+          <div class="modal-body">
+            <div class="d-flex gap-2 mb-2">
+              <input id="inventorySearch" class="form-control" placeholder="Search products...">
+              <div><button id="inventoryRefresh" class="btn btn-sm btn-outline-secondary">Refresh</button></div>
+            </div>
+            <div style="max-height:60vh;overflow:auto">
+              <table class="table table-sm">
+                <thead><tr><th>Name</th><th>HSN</th><th class="text-end">Stock</th><th class="text-end">Actions</th></tr></thead>
+                <tbody id="inventoryTable"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick Actions Modal -->
+    <div class="modal fade" id="quickActionsModal" tabindex="-1">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header"><h5 class="modal-title">Quick Actions</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+          <div class="modal-body">
+            <div class="d-grid gap-2">
+              <button id="exportProducts" class="btn btn-outline-primary">Export Products (CSV)</button>
+              <button id="exportAll" class="btn btn-outline-secondary">Export All Data (JSON)</button>
+              <div class="d-flex gap-2">
+                <input type="file" id="importJsonFile" accept="application/json" class="form-control form-control-sm"/>
+                <button id="importJsonBtn" class="btn btn-success">Restore JSON</button>
+              </div>
+              <div class="d-flex gap-2">
+                <button id="setClearPwd" class="btn btn-warning">Set Clear Password</button>
+                <button id="clearData" class="btn btn-danger">Clear Local Data</button>
+              </div>
+              <div class="d-flex gap-2 mt-2">
+  <button id="setAppPin" class="btn btn-dark">Set App PIN</button>
+</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Generic modal for alerts -->
+    <div class="modal fade" id="alertModal" tabindex="-1">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header"><h5 id="alertTitle" class="modal-title">Alert</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+          <div class="modal-body"><div id="alertBody"></div></div>
+          <div class="modal-footer"><button class="btn btn-primary" data-bs-dismiss="modal">OK</button></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+/* ===== Keys and Utilities ===== */
+const KS = {
+  companies:'dc_companies_final',
+  products:'dc_products_final',
+  challans:'dc_challans_final',
+  recipients:'dc_recipients_final',
+  clearPwd:'dc_clear_pwd_final',
+  appPin:'dc_app_pin_final'
+};
+const $ = id => document.getElementById(id);
+function load(k,def=[]){ try{ return JSON.parse(localStorage.getItem(k))||def; }catch(e){return def;} }
+function save(k,v){ localStorage.setItem(k, JSON.stringify(v)); }
+function showAlert(title, html){ $('alertTitle').innerText = title; $('alertBody').innerHTML = html; new bootstrap.Modal($('#alertModal')).show(); }
+
+// === Auto-uppercase all text inputs and textareas ===
+document.addEventListener('input', function(e){
+  try{
+    const t = e.target;
+    if(!t) return;
+    const tag = t.tagName;
+    const type = (t.type||'').toLowerCase();
+    if((tag === 'INPUT' && (type === 'text' || type === 'search' || type === 'tel' || type === '')) || tag === 'TEXTAREA'){
+      // preserve caret position
+      const start = t.selectionStart, end = t.selectionEnd;
+      t.value = t.value.toString().toUpperCase();
+      try{ t.setSelectionRange(start, end); }catch(err){}
+    }
+  }catch(err){}
+});
+function setAppPin() {
+  const pin = prompt("Enter a 4-digit PIN to protect the app:");
+  if (!pin || pin.length < 4 || isNaN(pin)) {
+    return showAlert("Invalid PIN", "PIN must be 4 digits.");
+  }
+  localStorage.setItem(KS.appPin, btoa(pin));
+  showAlert("PIN Set", "Your application is now protected with a PIN.");
+}
+
+
+/* ===== initial data containers ===== */
+if(!localStorage.getItem(KS.companies)) save(KS.companies, []);
+if(!localStorage.getItem(KS.products)) save(KS.products, []);
+if(!localStorage.getItem(KS.challans)) save(KS.challans, []);
+if(!localStorage.getItem(KS.recipients)) save(KS.recipients, []);
+
+/* ===== Render helpers ===== */
+function renderCompanies(filter=''){
+  const root = $('companyList'); root.innerHTML='';
+  const sel = $('fromCompany'); const sel2 = $('fullFromCompany');
+  if(sel) sel.innerHTML = '<option value=""></option>';
+  if(sel2) sel2.innerHTML = '<option value=""></option>';
+  const companies = load(KS.companies,[]);
+  companies.filter(c => c.name.toLowerCase().includes((filter||'').toLowerCase())).forEach((c,idx)=>{
+    const li = document.createElement('li'); li.className='list-group-item d-flex justify-content-between align-items-start';
+    li.innerHTML = `<div><strong>${c.name}</strong><div class="small muted">${c.address||''}</div><div class="small muted">${c.contact||''} ${c.gst?(' | GST: '+c.gst):''}</div></div>
+      <div><button class="btn btn-sm btn-outline-secondary me-1" data-idx="${idx}" onclick="editCompany(event)">Edit</button><button class="btn btn-sm btn-outline-danger" data-idx="${idx}" onclick="deleteCompany(event)">Delete</button></div>`;
+    root.appendChild(li);
+    if(sel){ const opt=document.createElement('option'); opt.value=c.name; opt.text=c.name; sel.add(opt); }
+    if(sel2){ const opt=document.createElement('option'); opt.value=c.name; opt.text=c.name; sel2.add(opt); }
+  });
+}
+
+function renderRecipients(filter=''){
+  const root = $('recipientList'); root.innerHTML='';
+  const sel = $('toRecipient'); sel.innerHTML = '<option value=""></option>';
+  const arr = load(KS.recipients,[]);
+  arr.filter(r => r.name.toLowerCase().includes((filter||'').toLowerCase())).forEach((r,idx)=>{
+    const li = document.createElement('li'); li.className='list-group-item d-flex justify-content-between align-items-start';
+    li.innerHTML = `<div><strong>${r.name}</strong><div class="small muted">${r.address||''}</div><div class="small muted">${r.contact||''} ${r.gst?(' | GST: '+r.gst):''}</div></div>
+      <div><button class="btn btn-sm btn-outline-secondary me-1" data-idx="${idx}" onclick="editRecipient(event)">Edit</button><button class="btn btn-sm btn-outline-danger" data-idx="${idx}" onclick="deleteRecipient(event)">Delete</button></div>`;
+    root.appendChild(li);
+    const opt = document.createElement('option'); opt.value = idx; opt.text = r.name; sel.add(opt);
+  });
+}
+
+function renderProducts(filter=''){
+  const list = $('productList'); list.innerHTML='';
+  const products = load(KS.products,[]);
+  products.filter(p => p.name.toLowerCase().includes((filter||'').toLowerCase())).forEach((p,idx)=>{
+    const li = document.createElement('li'); li.className='list-group-item d-flex justify-content-between align-items-start';
+    li.innerHTML = `<div><strong>${p.name}</strong><div class="small muted">HSN: ${p.hsn||''}</div><div class="small muted">Stock: ${p.openingQty||0}</div></div>
+      <div><button class="btn btn-sm btn-outline-secondary me-1" data-i="${idx}" onclick="editProduct(event)">Edit</button><button class="btn btn-sm btn-outline-danger" data-i="${idx}" onclick="deleteProduct(event)">Delete</button></div>`;
+    list.appendChild(li);
+  });
+}
+
+function renderProductSuggestions(filter=''){
+  const suggestions = $('productSuggestions'); suggestions.innerHTML=''; suggestions.style.display='none';
+  const products = load(KS.products,[]);
+  const filtered = products.filter(p => p.name.toLowerCase().includes((filter||'').toLowerCase())).slice(0,50);
+  if(filtered.length===0) return;
+  filtered.forEach((p,i)=>{
+    const a = document.createElement('a'); a.href='#'; a.className='list-group-item list-group-item-action'; a.innerText = p.name + (p.openingQty!=null?('  (Stock:'+p.openingQty+')'):'');
+    a.dataset.hsn = p.hsn||'';
+    a.onclick = function(ev){ ev.preventDefault(); $('productSearchInput').value = p.name; $('productSuggestions').style.display='none'; };
+    suggestions.appendChild(a);
+  });
+  suggestions.style.display = 'block';
+}
+
+function renderInventory(filter=''){
+  const root = $('inventoryTable'); root.innerHTML='';
+  const products = load(KS.products,[]);
+  products.filter(p => p.name.toLowerCase().includes((filter||'').toLowerCase())).forEach((p,idx)=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${p.name}</td><td>${p.hsn||''}</td><td class="text-end">${p.openingQty||0}</td>
+      <td class="text-end"><button class="btn btn-sm btn-outline-secondary me-1" data-i="${idx}" onclick="inventoryEdit(event)">Edit</button><button class="btn btn-sm btn-outline-danger" data-i="${idx}" onclick="inventoryDelete(event)">Delete</button></td>`;
+    root.appendChild(tr);
+  });
+}
+
+function renderChallans(filter=''){
+  const root = $('challanList'); root.innerHTML='';
+  const arr = load(KS.challans,[]);
+  // sort newest (highest created timestamp) first
+  const sorted = arr.slice().sort((a,b)=> (b.created||0) - (a.created||0));
+  sorted.filter(c => (c.no+' '+c.from+' '+(c.to?.name||'')+' '+c.date).toLowerCase().includes((filter||'').toLowerCase())).forEach(c=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${c.no}</td><td>${formatDMY(c.date)}</td><td>${c.from}</td><td>${c.to?.name||''}</td>
+      <td class="no-print text-end">
+        <button class="btn btn-sm btn-outline-primary me-1" data-no="${c.no}" onclick="viewChallan(event)" title="Edit"><i class="bi-pencil"></i></button>
+        <button class="btn btn-sm btn-outline-success me-1" data-no="${c.no}" onclick="printChallan(event)" title="Print"><i class="bi-printer"></i></button>
+        <button class="btn btn-sm btn-outline-info me-1" data-no="${c.no}" onclick="exportChallanPDF(event)" title="Export to PDF"><i class="bi-file-earmark-pdf"></i></button>
+        <button class="btn btn-sm btn-outline-success me-1" data-no="${c.no}" onclick="shareChallanWhatsApp(event)" title="Share PDF via WhatsApp"><i class="bi-whatsapp"></i></button>
+        <button class="btn btn-sm btn-outline-danger" data-no="${c.no}" onclick="deleteChallan(event)" title="Delete"><i class="bi-trash"></i></button>
+      </td>`;
+    root.appendChild(tr);
+  });
+}
+
+/* ===== CRUD: Companies / Recipients / Products ===== */
+function addCompany(){ const name=$('companyName').value.trim(); if(!name) return showAlert('Validation','Enter company name'); const a=$('companyAddress').value.trim(); const contact=$('companyContact').value.trim(); const gst=$('companyGST').value.trim();
+  const arr=load(KS.companies,[]); if(arr.some(x=>x.name.toLowerCase()===name.toLowerCase())) return showAlert('Duplicate','Company exists'); arr.push({name,a,contact,gst}); save(KS.companies,arr); $('companyName').value=''; $('companyAddress').value=''; $('companyContact').value=''; $('companyGST').value=''; renderCompanies(); renderCompanies(''); }
+function editCompany(e){ const idx=e.currentTarget.dataset.idx; const arr=load(KS.companies,[]); const c=arr[idx]; const name=prompt('Company name',c.name); if(!name) return; const address=prompt('Address',c.a||'')||''; const contact=prompt('Contact',c.contact||'')||''; const gst=prompt('GST',c.gst||'')||''; arr[idx]={name:name.trim(), a:address.trim(), contact:contact.trim(), gst:gst.trim()}; save(KS.companies,arr); renderCompanies(); location.reload(); }
+function deleteCompany(e){ if(!confirm('Delete company?')) return; const idx=e.currentTarget.dataset.idx; const arr=load(KS.companies,[]); arr.splice(idx,1); save(KS.companies,arr); renderCompanies(); location.reload(); location.reload(); }
+
+function addRecipient(){ const name=$('recipientName').value.trim(); if(!name) return showAlert('Validation','Enter recipient name'); const address=$('recipientAddress').value.trim(); const contact=$('recipientContact').value.trim(); const gst=$('recipientGST').value.trim();
+  const arr=load(KS.recipients,[]); if(arr.some(x=>x.name.toLowerCase()===name.toLowerCase())) return showAlert('Duplicate','Recipient exists'); arr.push({name,address,contact,gst}); save(KS.recipients,arr); $('recipientName').value=''; $('recipientAddress').value=''; $('recipientContact').value=''; $('recipientGST').value=''; renderRecipients(); }
+function editRecipient(e){ const idx=e.currentTarget.dataset.idx; const arr=load(KS.recipients,[]); const r=arr[idx]; const name=prompt('Recipient name',r.name); if(!name) return; const address=prompt('Address',r.address||'')||''; const contact=prompt('Contact',r.contact||'')||''; const gst=prompt('GST',r.gst||'')||''; arr[idx]={name:name.trim(),address:address.trim(),contact:contact.trim(),gst:gst.trim()}; save(KS.recipients,arr); renderRecipients(); location.reload(); }
+function deleteRecipient(e){ if(!confirm('Delete recipient?')) return; const idx=e.currentTarget.dataset.idx; const arr=load(KS.recipients,[]); arr.splice(idx,1); save(KS.recipients,arr); renderRecipients(); location.reload(); location.reload(); }
+
+function addProduct(){ const name=$('productName').value.trim(); if(!name) return showAlert('Validation','Enter product name'); const hsn=$('productHSN').value.trim(); const opening = Number($('productOpening').value)||0;
+  const arr=load(KS.products,[]); if(arr.some(p=>p.name.toLowerCase()===name.toLowerCase())) return showAlert('Duplicate','Product exists'); arr.push({name,hsn,openingQty:opening}); save(KS.products,arr); $('productName').value=''; $('productHSN').value=''; $('productOpening').value=''; renderProducts(); renderInventory(); }
+function editProduct(e){ const idx=e.currentTarget.dataset.i; const arr=load(KS.products,[]); const p=arr[idx]; const name=prompt('Product name',p.name); if(!name) return; const hsn=prompt('HSN',p.hsn||'')||''; const opening=Number(prompt('Opening Qty',p.openingQty||0)||0); arr[idx]={name:name.trim(),hsn:hsn.trim(),openingQty:opening}; save(KS.products,arr); renderProducts(); renderInventory(); location.reload(); }
+function deleteProduct(e){ if(!confirm('Delete product?')) return; const i=e.currentTarget.dataset.i; const arr=load(KS.products,[]); arr.splice(i,1); save(KS.products,arr); renderProducts(); renderInventory(); location.reload(); location.reload(); }
+
+function inventoryEdit(e){ const i=e.currentTarget.dataset.i; const arr=load(KS.products,[]); const p=arr[i]; const name=prompt('Product',p.name); if(!name) return; const hsn=prompt('HSN',p.hsn||'')||''; const opening=Number(prompt('Stock',p.openingQty||0)||0); arr[i]={name:name.trim(), hsn:hsn.trim(), openingQty:opening}; save(KS.products,arr); renderProducts(); renderInventory(); location.reload(); location.reload(); }
+function inventoryDelete(e){ if(!confirm('Delete product?')) return; const i=e.currentTarget.dataset.i; const arr=load(KS.products,[]); arr.splice(i,1); save(KS.products,arr); renderProducts(); renderInventory(); location.reload(); location.reload(); }
+
+/* ===== Items: add / remove / render (no rate/amount) with Remarks ===== */
+let currentItems = [];
+let editingChallanNo = null;
+let originalChallanItems = null; // snapshot to restore stock when editing
+
+function renderItems(){
+  const tbody = document.querySelector('#itemsTable tbody'); tbody.innerHTML='';
+  currentItems.forEach((it,idx)=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${idx+1}</td>
+      <td>${escapeHtml(it.name||'')}</td>
+      <td>${escapeHtml(it.hsn||'')}</td>
+      <td><input type="number" min="1" class="form-control form-control-sm qty-input" data-i="${idx}" value="${escapeHtml(String(it.qty||''))}" oninput="updateQty(event)"></td>
+      <td><input class="form-control form-control-sm remarks-input" data-i="${idx}" value="${escapeHtml(it.remarks||'')}" oninput="updateRemark(event)"></td>
+      <td class="no-print text-end"><button class="btn btn-sm btn-outline-danger" data-i="${idx}" onclick="removeItem(event)">Remove</button></td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function updateRemark(e){
+  const i = Number(e.target.dataset.i);
+  const v = e.target.value;
+  if(Number.isInteger(i) && currentItems[i]) currentItems[i].remarks = v;
+}
+
+function updateQty(e){
+  const i = Number(e.target.dataset.i);
+  const v = Number(e.target.value) || 0;
+  if(Number.isInteger(i) && currentItems[i]) currentItems[i].qty = v;
+}
+
+function removeItem(e){ const i=Number(e.currentTarget.dataset.i); currentItems.splice(i,1); renderItems(); }
+function getNextChallanNo() {
+  const challans = load(KS.challans, []);
+  if (!challans.length) return 'DC-001';
+
+  let maxNum = 0;
+
+  challans.forEach(c => {
+    const match = String(c.no).match(/DC-(\d+)/i);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (num > maxNum) maxNum = num;
+    }
+  });
+
+  const next = maxNum + 1;
+  return 'DC-' + String(next).padStart(3, '0');
+}
+
+function clearForm(){
+  $('fullChallanNo').value = getNextChallanNo();  
+$('fullChallanDate').value = new Date().toISOString().slice(0,10);
+  $('fullFromCompany').value = '';
+  $('toRecipient').value = '';
+  $('toName').value = ''; $('toAddress').value = ''; $('toContact').value=''; $('toGST').value='';
+  $('productSearchInput').value=''; $('itemQty').value=''; $('itemRemarks').value='';
+  currentItems = []; originalChallanItems = null; editingChallanNo = null;
+  renderItems();
+}
+
+/* add item by selecting product (adds qty and optional remarks) */
+function addItemFromInputs(){
+  const name = $('productSearchInput').value.trim();
+  if(!name) return showAlert('Validation','Enter/select a product');
+  const products = load(KS.products,[]);
+  const prod = products.find(p=>p.name.toLowerCase()===name.toLowerCase());
+  if(!prod) return showAlert('Not found',`Product "${name}" not found in inventory. Open Manage Product to add it.`);
+  const qty = Number($('itemQty').value)||0; if(qty<=0) return showAlert('Validation','Enter quantity');
+  const remarks = $('itemRemarks').value.trim();
+  currentItems.push({name: prod.name, hsn: prod.hsn||'', qty, remarks});
+  renderItems();
+  $('productSearchInput').value=''; $('itemQty').value=''; $('itemRemarks').value='';
+}
+
+/* ===== Helper: get company object by name ===== */
+function getCompanyByName(name){
+  const companies = load(KS.companies,[]);
+  return companies.find(c => c.name === name) || null;
+}
+
+/* ===== Save / Edit Challan with stock adjustment (qty-only) ===== */
+function saveChallan(){
+  const no = $('fullChallanNo').value.trim();
+  if(!no) return alert('Enter challan number');
+  if(currentItems.length===0) return alert('Add items');
+  const date = $('fullChallanDate').value || $('challanDate').value || new Date().toISOString().slice(0,10);
+  const from = $('fullFromCompany').value || $('fromCompany').value || '';
+  // recipient selection
+  const recIndex = $('toRecipient').value;
+  let to;
+  if(recIndex){
+    const recipients = load(KS.recipients, []);
+    to = recipients[Number(recIndex)] || { name: $('toName').value||'', address: $('toAddress').value||'', contact: $('toContact').value||'', gst: $('toGST').value||'' };
+  } else {
+    to = { name: $('toName').value||'', address: $('toAddress').value||'', contact: $('toContact').value||'', gst: $('toGST').value||'' };
+  }
+
+  // Load products
+  const products = load(KS.products,[]);
+  // Work on a cloned array to modify stock
+  const updatedProducts = products.map(p=>({...p}));
+
+  // If we're editing an existing challan, restore stock from originalChallanItems first
+  if(editingChallanNo && Array.isArray(originalChallanItems)){
+    originalChallanItems.forEach(it => {
+      const prod = updatedProducts.find(x=>x.name === it.name);
+      if(prod){
+        prod.openingQty = (Number(prod.openingQty)||0) + Number(it.qty||0);
+      }
+    });
+  }
+
+  // Check stock and prepare updates (subtract current items)
+  const stockIssues = [];
+  currentItems.forEach(it=>{
+    const prod = updatedProducts.find(x=>x.name===it.name);
+    if(prod){
+      const remaining = (Number(prod.openingQty)||0) - Number(it.qty||0);
+      if(remaining < 0) stockIssues.push({name:prod.name, available:prod.openingQty||0, requested:it.qty});
+      else prod.openingQty = remaining;
+    } else {
+      stockIssues.push({name:it.name||'(unknown)', available:0, requested:it.qty});
+    }
+  });
+  if(stockIssues.length){
+    let msg = 'Cannot create challan. Insufficient stock for:\n';
+    stockIssues.forEach(s=> msg += `${s.name} (available: ${s.available}, requested: ${s.requested})\n`);
+    return alert(msg);
+  }
+
+  const challans = load(KS.challans, []);
+  const existingIndex = challans.findIndex(c=>c.no===no);
+
+  // Prepare challan object, set created to now so it appears newest (this also reflects latest edit timestamp)
+  const obj={no,date,from,to,items:JSON.parse(JSON.stringify(currentItems)),created:Date.now()};
+
+  if(existingIndex>-1){
+    if(!confirm('Challan number exists. Overwrite?')) return;
+    challans[existingIndex]=obj;
+  } else {
+    challans.push(obj);
+  }
+
+  // save challan and update product stocks
+  save(KS.challans, challans);
+  save(KS.products, updatedProducts);
+  alert('Saved and product stock adjusted.');
+  // reset editing state
+  currentItems = [];
+  originalChallanItems = null;
+  editingChallanNo = null;
+  renderAll();
+  clearForm();
+}
+
+/* ===== View / edit existing challan ===== */
+function viewChallan(e){
+  const no = e.currentTarget.dataset.no;
+  const challans = load(KS.challans,[]);
+  const ch = challans.find(c=>c.no===no);
+  if(!ch) return showAlert('Not found','Challan not found');
+  // populate full tool fields and set editing mode
+  document.getElementById('fullTool').style.display = 'block';
+  $('fullChallanNo').value = ch.no;
+  $('fullChallanDate').value = ch.date;
+  $('fullFromCompany').value = ch.from;
+  // recipient
+  $('toName').value = ch.to?.name || '';
+  $('toAddress').value = ch.to?.address || '';
+  $('toContact').value = ch.to?.contact || '';
+  $('toGST').value = ch.to?.gst || '';
+  // set items
+  currentItems = JSON.parse(JSON.stringify(ch.items || []));
+  renderItems();
+  // mark editing
+  editingChallanNo = ch.no;
+  originalChallanItems = JSON.parse(JSON.stringify(ch.items || [])); // snapshot for restoring stock when saving new changes
+  window.scrollTo({top: document.getElementById('fullTool').offsetTop - 20, behavior:'smooth'});
+}
+
+/* ===== Delete challan ===== */
+function deleteChallan(e){
+  let no;
+  if(e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.no) no = e.currentTarget.dataset.no;
+  else if(typeof e === 'string') no = e;
+  else if(e && e.no) no = e.no;
+
+  if(!no) return;
+  if(!confirm('Delete challan?')) return;
+
+  const challans = load(KS.challans,[]);
+  const idx = challans.findIndex(c=>c.no===no);
+
+  if(idx>-1){
+    // restore stock from this challan's items
+    const ch = challans[idx];
+    const products = load(KS.products,[]);
+    ch.items.forEach(it=>{
+      const p = products.find(x=>x.name === it.name);
+      if(p) p.openingQty = (Number(p.openingQty)||0) + Number(it.qty||0);
+    });
+
+    save(KS.products, products);
+
+    // remove challan
+    challans.splice(idx,1);
+    save(KS.challans,challans);
+
+    // 🔥 update UI instantly
+    renderChallans();
+    renderInventory();
+    renderProducts();
+
+    showAlert('Deleted','Challan deleted and stock restored.');
+  }
+}
+
+
+/* ===== Preview / Print (clean) & PDF generation ===== */
+function formatDMY(dateStr){
+  if(!dateStr) return '';
+  const d = new Date(dateStr);
+  if(isNaN(d)) return dateStr;
+  const dd = ('0'+d.getDate()).slice(-2), mm=('0'+(d.getMonth()+1)).slice(-2), yyyy=d.getFullYear();
+  return dd+'-'+mm+'-'+yyyy;
+}
+
+function buildPrintableHtml(data){
+  // data: {no,date,fromCompanyObj, toObj, items}
+  const company = data.fromCompanyObj || {name: data.from || '', a:'', contact:'', gst:''};
+  const to = data.to || {name:'', address:'', contact:'', gst:''};
+  // determine rows to print (minimum 10 for good layout)
+  const PRINT_ROWS = Math.max(13, data.items.length);
+  let rows = '';
+  for(let i=0;i<PRINT_ROWS;i++){
+    const it = data.items[i];
+    if(it && (it.name || it.qty || it.remarks)){
+      rows += `<tr>
+        <td style="padding:8px;text-align:center">${i+1}</td>
+        <td style="padding:8px">${escapeHtml(it.name||'')}</td>
+        <td style="padding:8px;text-align:center">${escapeHtml(it.hsn||'')}</td>
+        <td style="padding:8px;text-align:center">${escapeHtml(String(it.qty||''))}</td>
+        <td style="padding:8px">${escapeHtml(it.remarks||'')}</td>
+      </tr>`;
+    } else {
+      rows += `<tr>
+        <td style="padding:8px;text-align:center">${i+1}</td>
+        <td style="padding:8px">&nbsp;</td>
+        <td style="padding:8px">&nbsp;</td>
+        <td style="padding:8px;text-align:center">&nbsp;</td>
+        <td style="padding:8px">&nbsp;</td>
+      </tr>`;
+    }
+  }
+
+  const html = `<!doctype html>
+  <html>
+  <head>
+    <meta charset="utf-8">
+    <title>Challan ${escapeHtml(data.no)}</title>
+    <style>
+      body{font-family:Arial;margin:12mm;color:#222}
+      .print-header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #222;padding-bottom:8px;margin-bottom:12px}
+      .company-block{max-width:60%}
+      .company-name{font-size:20px;font-weight:800}
+      .meta{font-size:13px;margin-top:6px}
+      .challan-meta{text-align:right;font-size:13px}
+      table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+      th,td{border:1px solid #ddd;padding:8px;vertical-align:middle}
+      th{background:#f6f6f6;text-align:center}
+      .right{text-align:right}
+      .signature{margin-top:40px;display:flex;justify-content:space-between;align-items:flex-end}
+      .sig-line{border-top:1px solid #000;width:220px;padding-top:8px;text-align:center}
+      .received-note{display:block;margin-top:8px;text-align:center;font-weight:700}
+    </style>
+  </head>
+  <body>
+    <div class="print-header">
+      <div class="company-block">
+        <div class="company-name">${escapeHtml(company.name||'')}</div>
+        <div class="meta">${escapeHtml(company.a||'')}</div>
+        <div class="meta">${escapeHtml(company.contact||'')}${company.gst?(' | GST: '+escapeHtml(company.gst)):''}</div>
+      </div>
+      <div class="challan-meta">
+        <div style="font-weight:700">Delivery Challan</div>
+        <div>Challan No: <strong>${escapeHtml(data.no)}</strong></div>
+        <div>Date: <strong>${formatDMY(data.date)}</strong></div>
+      </div>
+    </div>
+
+    <div>
+      <strong>To:</strong>
+      <div style="margin-top:6px"><strong>${escapeHtml(to.name||'')}</strong></div>
+      <div style="margin-top:6px">${escapeHtml(to.address||'')}</div>
+      <div style="margin-top:6px">${escapeHtml(to.contact||'')}${to.gst?(' | GST: '+escapeHtml(to.gst)):''}</div>
+    </div>
+
+    <table>
+      <thead><tr><th style="width:5%">#</th><th style="width:45%">Product</th><th style="width:12%">HSN</th><th style="width:10%">Qty</th><th style="width:28%">Remarks</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+
+    <div style="margin-top:12px"><strong>Declaration:</strong><div>Please received the above mentioned items in good order &amp; condition and return duplicate copy duly signed. Our risk and responsibilities ceases on delivery of goods at your office, godown or transport office.</div></div>
+
+    <div class="signature">
+  <div>
+    <div class="sig-line" style="margin-top: 1.2em;">Recipient's Signature</div>
+    <div class="received-note">RECEIVED GOODS IN GOOD CONDITION</div>
+  </div>
+  <div>
+    <div class="sig-line">Authorised Signature</div>
+  </div>
+</div>
+
+  </body>
+  </html>`;
+
+  return html;
+}
+
+function escapeHtml(s){
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+/* Preview print in new window */
+function previewPrint(){
+  const data = {
+    no: $('fullChallanNo').value || $('challanNo').value || '—',
+    date: $('fullChallanDate').value || $('challanDate').value || new Date().toISOString().slice(0,10),
+    from: $('fullFromCompany').value || $('fromCompany').value || '',
+    fromCompanyObj: getCompanyByName($('fullFromCompany').value || $('fromCompany').value || ''),
+    to: { name: $('toName').value||'', address: $('toAddress').value||'', contact: $('toContact').value||'', gst: $('toGST').value||'' },
+    items: currentItems
+  };
+  const html = buildPrintableHtml(data);
+  const w = window.open('', '_blank');
+  w.document.write(html);
+  w.document.close();
+}
+
+/* Build printable HTML for an existing saved challan */
+function previewPrintForChallanNo(no){
+  const challans = load(KS.challans,[]);
+  const ch = challans.find(c=>c.no===no);
+  if(!ch) return showAlert('Not found','Challan not found');
+  const data = {
+    no: ch.no,
+    date: ch.date,
+    from: ch.from,
+    fromCompanyObj: getCompanyByName(ch.from),
+    to: ch.to,
+    items: ch.items || []
+  };
+  return buildPrintableHtml(data);
+}
+
+/* Print action */
+function printChallan(e){
+  let no = e.currentTarget.dataset.no;
+  if(!no) return;
+  const html = previewPrintForChallanNo(no);
+  const w = window.open('', '_blank');
+  w.document.write(html);
+  w.document.close();
+  setTimeout(()=>{ try{ w.print(); }catch(err){} }, 500);
+}
+
+function exportChallanPDF(e){
+  const no = e.currentTarget.dataset.no;
+  if (!no) return;
+
+  // Full HTML (includes <html>, <head>, <body>, styles)
+  const html = previewPrintForChallanNo(no);
+  const filename = `Challan-${no}.pdf`;
+
+  const opt = {
+    margin: 10,
+    filename: filename,
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: { scale: 2, useCORS: true },
+    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+  };
+
+  // ✅ Let html2pdf handle the HTML string directly
+  html2pdf()
+    .set(opt)
+    .from(html)   // pass HTML string, NOT a DOM node
+    .save()
+    .catch(err => {
+      showAlert('Error', 'Failed to generate PDF: ' + err);
+    });
+}
+
+
+
+/* ===== PDF generation + Share via WhatsApp (best-effort; navigator.share used on supported mobile) ===== */
+async function generatePdfBlobFromHtml(html, filename='challan.pdf'){
+  const opt = {
+    margin: 12,
+    filename: filename,
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: { scale: 2, useCORS: true },
+    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+  };
+
+  return new Promise((resolve, reject) => {
+    html2pdf()
+      .set(opt)
+      .from(html)     // <- IMPORTANT: pass HTML STRING, not DOM element
+      .toPdf()
+      .get('pdf')
+      .then(pdf => {
+        try {
+          const blob = pdf.output('blob'); // get blob from jsPDF
+          resolve(blob);
+        } catch (err) {
+          reject(err);
+        }
+      })
+      .catch(reject);
+  });
+}
+
+
+/* Attempt to share PDF via navigator.share (mobile) otherwise fallback to download + open WhatsApp Web with instruction */
+async function sharePdfBlobViaWhatsApp(pdfBlob, filename){
+  // Try Web Share API with files (most mobile browsers support sharing files)
+  const isFileShareSupported = (navigator.canShare && navigator.canShare({files:[new File([pdfBlob], filename, {type:pdfBlob.type})]})) || (navigator.share && typeof navigator.share === 'function' && window.Android); // some heuristics
+  const file = new File([pdfBlob], filename, {type: pdfBlob.type});
+
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    try{
+      await navigator.share({ files: [file], title: filename, text: 'Delivery Challan: '+filename });
+      return {ok:true, method:'share'};
+    }catch(err){
+      return {ok:false, error:err, method:'share'};
+    }
+  }
+
+  // Fallback: try navigator.share without canShare (some browsers accept files without canShare)
+  if(navigator.share){
+    try{
+      await navigator.share({ files: [file], title: filename, text: 'Delivery Challan: '+filename });
+      return {ok:true, method:'share'};
+    }catch(err){
+      // continue to fallback
+    }
+  }
+
+  // Desktop fallback: download the PDF and open WhatsApp Web with a short message instructing to attach the downloaded file
+  try{
+    // force download
+    const url = URL.createObjectURL(pdfBlob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }catch(err){
+    // ignore
+  }
+  // open WhatsApp Web with a prefilled message instructing user to attach the PDF they just downloaded
+  const text = encodeURIComponent(`I've generated the PDF "${filename}". Please attach the downloaded PDF to this chat and send.`);
+  const waUrl = `https://web.whatsapp.com/send?text=${text}`;
+  window.open(waUrl, '_blank');
+  return {ok:true, method:'download+waweb'};
+}
+
+/* Called when user clicks the 'Share PDF via WhatsApp' button for the current (unsaved) challan */
+async function onShareCurrentChallanPdf(){
+  const data = {
+    no: $('fullChallanNo').value || $('challanNo').value || '—',
+    date: $('fullChallanDate').value || $('challanDate').value || new Date().toISOString().slice(0,10),
+    from: $('fullFromCompany').value || $('fromCompany').value || '',
+    fromCompanyObj: getCompanyByName($('fullFromCompany').value || $('fromCompany').value || ''),
+    to: { name: $('toName').value||'', address: $('toAddress').value||'', contact: $('toContact').value||'', gst: $('toGST').value||'' },
+    items: currentItems
+  };
+  const html = buildPrintableHtml(data);
+  const filename = `Challan-${data.no || 'unsaved'}.pdf`;
+  try{
+    const blob = await generatePdfBlobFromHtml(html, filename);
+    const result = await sharePdfBlobViaWhatsApp(blob, filename);
+    if(result.ok) showAlert('Shared', 'PDF prepared and share flow invoked. Follow the prompts to send via WhatsApp.');
+    else showAlert('Failed', 'Sharing failed: '+(result.error||'unknown'));
+  }catch(err){
+    showAlert('Error', 'Failed to generate or share PDF: '+err);
+  }
+}
+
+/* Called when user clicks share button for a saved challan in list */
+async function shareChallanWhatsApp(e){
+  const no = e.currentTarget.dataset.no;
+  if(!no) return;
+  const html = previewPrintForChallanNo(no);
+  const filename = `Challan-${no}.pdf`;
+  try{
+    const blob = await generatePdfBlobFromHtml(html, filename);
+    const result = await sharePdfBlobViaWhatsApp(blob, filename);
+    if(result.ok) showAlert('Shared', 'PDF prepared and share flow invoked. Follow the prompts to send via WhatsApp.');
+    else showAlert('Failed', 'Sharing failed: '+(result.error||'unknown'));
+  }catch(err){
+    showAlert('Error', 'Failed to generate or share PDF: '+err);
+  }
+}
+
+/* ===== Export / Import functions ===== */
+function exportProductsCSV(){ const arr=load(KS.products,[]); if(!arr.length) return showAlert('No data','No products to export'); const rows=[['Name','HSN','Stock'],...arr.map(p=>[p.name,p.hsn||'',p.openingQty||0])]; downloadCsv(rows,'products.csv'); }
+function exportChallansCsv(){
+  const challans = load(KS.challans,[]);
+  if(!challans.length) return showAlert('No data','No challans to export');
+
+  const rows = [
+    [
+      'Challan No',
+      'Date',
+      'From Company',
+      'To Name',
+      'To Address',
+      'To Contact',
+      'To GST',
+      'Product',
+      'HSN',
+      'Qty',
+      'Remarks'
+    ]
+  ];
+
+  challans.forEach(ch => {
+    const to = ch.to || {};
+
+    (ch.items || []).forEach(item => {
+      rows.push([
+        ch.no,
+        ch.date,
+        ch.from,
+        to.name || '',
+        to.address || '',
+        to.contact || '',
+        to.gst || '',
+        item.name || '',
+        item.hsn || '',
+        item.qty || '',
+        item.remarks || ''
+      ]);
+    });
+  });
+
+  downloadCsv(rows, 'challans_detailed.csv');
+}
+
+function exportAllJSON(){ const data={companies:load(KS.companies,[]), products:load(KS.products,[]), challans:load(KS.challans,[]), recipients:load(KS.recipients,[])}; const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='delivery_challan_data.json'; a.click(); }
+function downloadCsv(rows, filename){ const csv = rows.map(r=>r.map(cell => `"${String(cell).replace(/"/g,'""')}"`).join(',')).join('\n'); const blob=new Blob([csv],{type:'text/csv'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; a.click(); }
+function importJsonFromFile(file){ const reader = new FileReader(); reader.onload = e => { try{ const data = JSON.parse(e.target.result); if(!confirm('This will overwrite local companies/products/challans/recipients. Continue?')) return; if(Array.isArray(data.companies)) save(KS.companies,data.companies); if(Array.isArray(data.products)) save(KS.products,data.products); if(Array.isArray(data.challans)) save(KS.challans,data.challans); if(Array.isArray(data.recipients)) save(KS.recipients,data.recipients); showAlert('Imported','Data restored from JSON'); renderAll(); location.reload(); } catch(err){ showAlert('Error','Invalid JSON file'); } }; reader.readAsText(file); }
+function importJsonFromInput(){
+  const f = $('importJsonFile').files[0];
+  if(!f) return alert('Choose a JSON file exported from this app');
+  const reader = new FileReader();
+  reader.onload = function(e){
+    try{
+      const data = JSON.parse(e.target.result);
+      if(!confirm('This will overwrite current companies, products and challans and recipients. Continue?')) return;
+      if(Array.isArray(data.companies)) save(KS.companies, data.companies);
+      if(Array.isArray(data.products)) save(KS.products, data.products);
+      if(Array.isArray(data.challans)) save(KS.challans, data.challans);
+      if(Array.isArray(data.recipients)) save(KS.recipients, data.recipients);
+      alert('Data restored from JSON.');
+      renderAll(); location.reload();
+    }catch(err){ alert('Invalid JSON file'); }
+  };
+  reader.readAsText(f);
+}
+/* ===== Clear data password logic ===== */
+function setClearPwd(){
+  const pwd = prompt('Enter clear-data password (will be required to clear all local data). Leave empty to cancel.');
+  if(!pwd) return;
+  localStorage.setItem(KS.clearPwd, btoa(pwd));
+  const btn = $('setClearPwd'); btn.innerText = 'Password Set ✓'; btn.disabled = true; btn.classList.remove('btn-warning'); btn.classList.add('btn-success');
+}
+function clearAllData(){
+  const stored = localStorage.getItem(KS.clearPwd);
+  if(!stored) return showAlert('Protected','Clear password not set. Data will NOT be cleared.');
+
+  const attempt = prompt('Enter clear-data password to confirm:');
+  if(!attempt) return;
+
+  if(btoa(attempt) !== stored)
+    return showAlert('Incorrect','Password does not match');
+
+  localStorage.removeItem(KS.companies);
+  localStorage.removeItem(KS.products);
+  localStorage.removeItem(KS.challans);
+  localStorage.removeItem(KS.recipients);
+// 👇 Immediately refresh page
+  setTimeout(() => {
+    location.reload(true); // force reload
+  }, 300);
+  showAlert('Cleared','All local data cleared. Reloading...'); 
+
+  
+}
+
+/* ===== Product search UI (smooth) ===== */
+$('productSearchInput').addEventListener('input', function(){
+  const v = this.value.trim();
+  if(v===''){ document.getElementById('productSuggestions').style.display='none'; return; }
+  renderProductSuggestions(v);
+});
+document.addEventListener('click', function(e){
+  if(!e.target.closest('#productSuggestions') && e.target.id!=='productSearchInput') document.getElementById('productSuggestions').style.display='none';
+});
+$('addItemBtn').addEventListener('click', addItemFromInputs);
+
+// === ENTER key triggers relevant default buttons ===
+document.addEventListener('keydown', function(e){
+  if(e.key !== 'Enter') return;
+  const active = document.activeElement;
+  if(!active) return;
+  // Prevent double-activating buttons when the focused element is a button
+  if(active.tagName === 'BUTTON') return;
+  // Map contexts to primary buttons
+  if(active.closest && active.closest('#companyModal')){ e.preventDefault(); $('addCompanyBtn').click(); return; }
+  if(active.closest && active.closest('#recipientModal')){ e.preventDefault(); $('addRecipientBtn').click(); return; }
+  if(active.closest && active.closest('#productModal')){ e.preventDefault(); $('addProductBtn').click(); return; }
+  if(active.closest && active.closest('#fullTool')){ e.preventDefault(); $('addItemBtn').click(); return; }
+});
+
+
+/* ===== Inventory & Quick Actions wiring ===== */
+$('inventoryRefresh').addEventListener('click', ()=>renderInventory($('inventorySearch').value || '') );
+$('exportProducts').addEventListener('click', exportProductsCSV);
+$('exportAll').addEventListener('click', exportAllJSON);
+$('importJsonBtn').addEventListener('click', ()=>{ const f = $('importJsonFile').files[0]; if(!f) return showAlert('Choose file','Select a JSON file first'); importJsonFromFile(f); });
+$('setClearPwd').addEventListener('click', setClearPwd);
+$('clearData').addEventListener('click', clearAllData);
+$('setAppPin').addEventListener('click', setAppPin);
+$('exportChallansCsv').addEventListener('click', exportChallansCsv);
+
+/* ===== Buttons & inputs binding ===== */
+$('addCompanyBtn').addEventListener('click', addCompany);
+$('companySearch').addEventListener('input', e=>renderCompanies(e.target.value));
+$('addRecipientBtn').addEventListener('click', addRecipient);
+$('recipientSearch').addEventListener('input', e=>renderRecipients(e.target.value));
+$('addProductBtn').addEventListener('click', addProduct);
+$('productSearch').addEventListener('input', e=>renderProducts(e.target.value));
+$('inventorySearch').addEventListener('input', e=>renderInventory(e.target.value));
+$('saveChallan').addEventListener('click', saveChallan);
+$('challanSearch').addEventListener('input', e=>renderChallans(e.target.value));
+
+$('toRecipient').addEventListener('change', function(){
+  const idx = this.value; if(!idx){ $('toName').value=''; $('toAddress').value=''; $('toContact').value=''; $('toGST').value=''; return; }
+  const rec = load(KS.recipients,[])[Number(idx)]; if(rec){ $('toName').value=rec.name||''; $('toAddress').value=rec.address||''; $('toContact').value=rec.contact||''; $('toGST').value=rec.gst||''; }
+});
+
+/* ===== Misc helpers ===== */
+function showInitialClearPwdState(){
+  const stored = localStorage.getItem(KS.clearPwd);
+  const btn = $('setClearPwd');
+  if(stored){ btn.innerText = 'Password Set ✓'; btn.disabled = true; btn.classList.remove('btn-warning'); btn.classList.add('btn-success'); }
+}
+
+/* ===== Init: render everything ===== */
+function renderAll(){ renderCompanies(); renderRecipients(); renderProducts(); renderInventory(); renderChallans(); renderItems(); showInitialClearPwdState(); }
+// ===== App PIN Check (ask only once per tab open) =====
+(function(){
+  const storedPin = localStorage.getItem(KS.appPin);
+  if (!storedPin) return;  // No PIN set → open normally
+
+  const verified = sessionStorage.getItem("dc_pin_verified");
+  if (verified === "YES") {
+    return; // PIN already entered in this session → do NOT ask again on refresh
+  }
+
+  // Ask PIN once
+  let entered = null;
+  while (true) {
+    entered = prompt("Enter App PIN to unlock:");
+
+    if (entered === null) {
+      alert("PIN required to open the app.");
+      continue;
+    }
+
+    if (btoa(entered) === storedPin) {
+      sessionStorage.setItem("dc_pin_verified", "YES"); // prevent re-asking on refresh
+      break;
+    } else {
+      alert("Incorrect PIN. Try again.");
+    }
+  }
+})();
+
+renderAll();
+clearForm();   // auto challan no + today's date
+
+
+</script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
